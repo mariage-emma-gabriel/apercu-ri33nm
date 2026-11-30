@@ -476,27 +476,39 @@ form.addEventListener("submit",async e=>{
   const err=document.getElementById("formerr"), btn=document.getElementById("sendbtn");
   err.style.display="none";
   const rows=[...people.querySelectorAll(".person")];
-  let ok=true;
+  let ok=true, noLast=false, twice=false;
+  const keys={};
+  const key=n=>n.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim().split(" ").sort().join(" ");
   const personnes=rows.map(r=>{
     const ins=r.querySelectorAll("input"), seg=r.querySelector('.seg[data-name="present"]'), bseg=r.querySelector('.seg[data-name="brunch"]');
-    const nom=ins[0].value.trim(), present=seg.dataset.value||"", brunch=present==="oui"?(bseg.dataset.value||""):"";
-    bad(ins[0],!nom); bad(seg,!present); bad(bseg,present==="oui"&&!brunch); if(!nom||!present||(present==="oui"&&!brunch)) ok=false;
+    const nom=ins[0].value.trim().replace(/\s+/g," "), present=seg.dataset.value||"", brunch=present==="oui"?(bseg.dataset.value||""):"";
+    const full=/\S+\s+\S+/.test(nom); if(nom&&!full) noLast=true;
+    const k=key(nom), dbl=!!(k&&keys[k]); if(k) keys[k]=true; if(dbl) twice=true;
+    bad(ins[0],!full||dbl); bad(seg,!present); bad(bseg,present==="oui"&&!brunch); if(!full||dbl||!present||(present==="oui"&&!brunch)) ok=false;
     return {nom,present,brunch,regime:ins[1].value.trim()};
   });
   const v=id=>document.getElementById(id).value.trim();
   const mail=document.getElementById("mail");
   const mailOk=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail.value.trim()); bad(mail,!mailOk); if(!mailOk) ok=false;
   for(const id of ["adr","cp","ville"]){const el=document.getElementById(id);bad(el,!el.value.trim());if(!el.value.trim())ok=false;}
-  if(!ok){err.textContent="Il manque quelques informations : les champs à compléter sont entourés en rouge.";err.style.display="block";return;}
+  if(!ok){err.textContent=noLast?"Indiquez le prénom et le nom de chaque personne, par exemple Jean Dupont.":twice?"La même personne apparaît deux fois dans votre réponse.":"Il manque quelques informations : les champs à compléter sont entourés en rouge.";err.style.display="block";return;}
   const data={personnes,email:mail.value.trim(),tel:v("tel"),adresse:v("adr"),cp:v("cp"),ville:v("ville"),pays:v("pays"),site:v("site")};
   btn.disabled=true;const label=btn.textContent;btn.textContent="Envoi en cours…";
+  let j;
   try{
     const r=await fetch(ENDPOINT,{method:"POST",body:JSON.stringify(data)});
-    const j=await r.json().catch(()=>({ok:r.ok}));
-    if(!j.ok) throw new Error(j.error||"envoi");
-  }catch(x){
+    j=await r.json().catch(()=>({ok:r.ok}));
+  }catch(x){j={ok:false};}
+  if(!j.ok){
     btn.disabled=false;btn.textContent=label;
-    err.textContent="L'envoi n'a pas fonctionné. Vérifiez votre connexion et réessayez dans un instant.";err.style.display="block";return;
+    if(j.error==="doublon"&&j.noms&&j.noms.length){
+      const list=j.noms.join(", ");
+      rows.forEach(r=>{const i=r.querySelector("input");if(j.noms.some(n=>key(n)===key(i.value)))bad(i,true);});
+      err.textContent="Nous avons déjà reçu une réponse pour "+list+". Pour la modifier, prévenez Emma ou Gabriel directement. Si d'autres personnes restent à inscrire, retirez ce nom et renvoyez le formulaire.";
+    }else{
+      err.textContent="L'envoi n'a pas fonctionné. Vérifiez votre connexion et réessayez dans un instant.";
+    }
+    err.style.display="block";return;
   }
   const yes=personnes.some(p=>p.present==="oui");
   form.classList.add("sent");
